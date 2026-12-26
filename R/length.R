@@ -84,17 +84,42 @@ independent_probabilities <- function(p, i) {
   prod(p[i])
 }
 
+# Compute Poisson binomial PMF via dynamic programming to avoid combinatorial
+# overflow and product underflow.
+poisson_binomial_pmf <- function(p, max_k = NULL) {
+  pmf <- 1
+  for (prob in unname(p)) {
+    pmf <- c(pmf * (1 - prob), 0) + c(0, pmf * prob)
+    if (!is.null(max_k) && length(pmf) > max_k + 1L) {
+      pmf <- pmf[seq_len(max_k + 1L)]
+    }
+  }
+  pmf
+}
+
 #' @rdname length_probability
 #' @export
 union_probability <- function(p) {
+  stopifnot(
+    is.numeric(p),
+    all(!is.na(p)),
+    all(p >= 0),
+    all(p <= 1)
+  )
   l <- length(p)
-  if (l == 1) {
+  if (l == 0L) {
+    return(0)
+  }
+  if (l == 1L) {
     return(p)
   }
-  n <- vapply(seq_len(l)[-1], function(x) {
-    sum(combn(seq_along(p), x, FUN = independent_probabilities, p = p))
-  }, numeric(1L))
-  sum(p) + sum(rep(c(-1, 1), length.out = length(n)) * n)
+  if (any(p == 1)) {
+    return(1)
+  }
+  if (all(p == 0)) {
+    return(0)
+  }
+  -expm1(sum(log1p(-p)))
 }
 
 #' Calculates the probability of a single length
@@ -113,7 +138,28 @@ union_probability <- function(p) {
 #' length_probability(c(0.5, 0.1, 0.3, 0.5, 0.25, 0.23), 2)
 #' union_probability(c(0.5, 0.1, 0.3))
 length_probability <- function(p, size) {
-  sum(combn(seq_along(p), size, FUN = multiply_probabilities, p = p))
+  stopifnot(
+    is.numeric(p),
+    all(!is.na(p)),
+    all(p >= 0),
+    all(p <= 1),
+    length(size) == 1L,
+    is.numeric(size),
+    !is.na(size),
+    size >= 0,
+    size <= length(p),
+    size == floor(size)
+  )
+  if (size == 0) {
+    return(multiply_probabilities(p, integer(0)))
+  }
+  n1 <- sum(p == 1)
+  p_mid <- p[p > 0 & p < 1]
+  if (size < n1 || size > n1 + length(p_mid)) {
+    return(0)
+  }
+  k <- size - n1
+  poisson_binomial_pmf(p_mid, max_k = k)[k + 1L]
 }
 
 #' Calculates the probability
@@ -128,7 +174,14 @@ length_probability <- function(p, size) {
 #' @examples
 #' length_set(c(0.5, 0.1, 0.3, 0.5, 0.25, 0.23))
 length_set <- function(probability) {
+  stopifnot(
+    is.numeric(probability),
+    all(!is.na(probability)),
+    all(probability >= 0),
+    all(probability <= 1)
+  )
   p1 <- probability == 1
+  n1 <- sum(p1)
 
   if (all(p1)) {
     out <- c(1)
@@ -136,21 +189,18 @@ length_set <- function(probability) {
     return(out) # Non fuzzy sets
   }
   if (all(probability == 0)) {
-    max_length <- 0
-  } else {
-    max_length <- length(probability)
+    out <- c(1)
+    names(out) <- "0"
+    return(out)
   }
-  l <- seq(from = sum(p1), to = max_length)
-  # Exclude those cases that are obvious
-  l2 <- l - sum(p1)
-  l2 <- l2[l2 != 0]
-  v <- vapply(l2, length_probability, p = probability[!p1], numeric(1L))
 
-  # Substitute in the original possibilities
+  p_mid <- probability[!p1 & probability > 0]
+  v <- poisson_binomial_pmf(p_mid)
+
+  l <- seq(from = n1, to = length(probability))
   names(l) <- as.character(l)
   l[] <- 0
-  l[as.character(l2 + sum(p1))] <- v
-  l[as.character(sum(p1))] <- 1 - sum(v)
+  l[seq_along(v)] <- v
   l
 }
 

@@ -71,3 +71,21 @@ test_that("set_size works well", {
   bs2 <- size(b, "Bcell")
   expect_equal(sum(bs2$probability), 1L)
 })
+
+test_that("set_size handles large fuzzy sets without overflow or underflow", {
+  rel <- data.frame(
+    sets = "A",
+    elements = paste0("e", seq_len(1030)),
+    fuzzy = rep(0.5, 1030)
+  )
+  ts <- tidySet(rel)
+  out <- set_size(ts)
+  expect_equal(nrow(out), 1031L)
+  expect_equal(sum(out$probability), 1, tolerance = 1e-12)
+  expect_true(all(is.finite(out$probability)))
+  expect_equal(
+    out$probability[out$size == 515],
+    dbinom(515, 1030, 0.5),
+    tolerance = 1e-12
+  )
+})

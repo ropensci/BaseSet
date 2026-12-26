@@ -73,4 +73,49 @@ test_that("union_probabilities works", {
     prod(p[c(3, 4)]) + prod(p[c(1, 2, 3)]) + prod(p[c(1, 2, 4)]) +
     prod(p[c(1, 3, 4)]) + prod(p[c(2, 3, 4)]) - prod(p[1:4])
   expect_equal(out, manually)
+
+  # Large vector and tiny probabilities avoid underflow/cancellation and -0.0
+  got_tiny <- union_probability(rep(1e-18, 1000))
+  expect_lt(abs(got_tiny - 1e-15) / 1e-15, 1e-12)
+  expect_equal(union_probability(rep(0.5, 1030)), 1)
+  expect_equal(union_probability(c(0, 0)), 0)
+  expect_equal(1 / union_probability(c(0, 0)), Inf)
+  expect_equal(1 / union_probability(rep(0, 1030)), Inf)
+})
+
+test_that("length_probability and length_set handle large sets accurately", {
+  # 1030 elements where choose(1030, 500) overflows to Inf
+  p_1030 <- rep(0.5, 1030)
+  out_1030 <- length_set(p_1030)
+  expect_length(out_1030, 1031L)
+  expect_equal(sum(out_1030), 1, tolerance = 1e-12)
+  expect_equal(
+    unname(out_1030["500"]),
+    dbinom(500, 1030, 0.5),
+    tolerance = 1e-12
+  )
+  expect_equal(
+    length_probability(p_1030, 500),
+    dbinom(500, 1030, 0.5),
+    tolerance = 1e-12
+  )
+
+  # 729 probabilities where direct product underflows to 0
+  p_729 <- rep(0.3, 729)
+  out_729 <- length_set(p_729)
+  expect_length(out_729, 730L)
+  expect_equal(sum(out_729), 1, tolerance = 1e-12)
+  ref_729 <- dbinom(0:729, 729, 0.3)
+  expect_equal(
+    out_729,
+    stats::setNames(ref_729, as.character(0:729)),
+    tolerance = 1e-12
+  )
+  expect_lt(abs(unname(out_729["0"]) - ref_729[1]) / ref_729[1], 1e-12)
+
+  # Tail probability near 1 avoids catastrophic cancellation in 1 - sum(v)
+  p_high <- rep(0.9, 20)
+  out_high <- length_set(p_high)
+  expect_gt(out_high["0"], 0)
+  expect_lt(abs(unname(out_high["0"]) - 0.1^20) / 0.1^20, 1e-12)
 })
